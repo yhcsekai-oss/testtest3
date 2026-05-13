@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>회의 액션 아이템 트래커</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+  </script>
+  <style>
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      filter: var(--cal-filter, none);
+    }
+  </style>
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 min-h-screen transition-colors">
+
+<!-- 가져오기 모달 -->
+<div id="import-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+  <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-lg mx-4 p-6 flex flex-col gap-4">
+    <div class="flex items-center justify-between">
+      <h2 id="modal-title" class="text-lg font-semibold text-gray-800 dark:text-gray-100">데이터 가져오기</h2>
+      <button onclick="closeImportModal()" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-xl leading-none">&times;</button>
+    </div>
+    <p id="modal-hint" class="text-sm text-gray-500 dark:text-gray-400">JSON 배열 또는 CSV 형식으로 붙여넣기</p>
+
+    <!-- 형식 예시 탭 -->
+    <div class="flex gap-2 text-xs">
+      <button id="tab-json" onclick="switchTab('json')"
+        class="px-3 py-1 rounded-full border border-blue-500 bg-blue-500 text-white font-medium transition-colors">JSON</button>
+      <button id="tab-csv" onclick="switchTab('csv')"
+        class="px-3 py-1 rounded-full border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 transition-colors">CSV</button>
+    </div>
+
+    <pre id="hint-json" class="text-xs bg-gray-50 dark:bg-gray-900 rounded-lg p-3 text-gray-600 dark:text-gray-400 overflow-x-auto">[
+  {"task":"항목명","owner":"담당자","due":"2026-01-20","done":false}
+]</pre>
+    <pre id="hint-csv" class="hidden text-xs bg-gray-50 dark:bg-gray-900 rounded-lg p-3 text-gray-600 dark:text-gray-400 overflow-x-auto">task,owner,due,done
+항목명,담당자,2026-01-20,false</pre>
+
+    <textarea id="import-textarea"
+      class="w-full h-36 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm text-gray-800 dark:text-gray-100 p-3 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
+      placeholder="여기에 붙여넣기..."></textarea>
+
+    <p id="import-error" class="hidden text-sm text-red-500"></p>
+    <p id="import-success" class="hidden text-sm text-green-500"></p>
+
+    <div class="flex justify-end gap-2">
+      <button id="btn-cancel" onclick="closeImportModal()"
+        class="px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-600 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">취소</button>
+      <button id="btn-do-import" onclick="doImport()"
+        class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors">가져오기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 메인 -->
+<div class="max-w-4xl mx-auto p-8">
+
+  <!-- 헤더 -->
+  <div class="flex items-start justify-between mb-6">
+    <div>
+      <h1 id="ui-title" class="text-2xl font-bold text-gray-800 dark:text-gray-100">회의 액션 아이템 트래커</h1>
+      <p id="ui-subtitle" class="text-sm text-gray-500 dark:text-gray-400 mt-1">VARCO Voice Q1 미팅</p>
+    </div>
+    <div class="flex items-center gap-2 flex-wrap justify-end">
+      <button onclick="openImportModal()"
+        class="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+        <span id="btn-import-label">📥 가져오기</span>
+      </button>
+      <button onclick="exportCSV()"
+        class="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+        <span id="btn-export-label">📤 내보내기</span>
+      </button>
+      <button onclick="toggleLang()"
+        class="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+        <span>🌐</span><span id="lang-label">English</span>
+      </button>
+      <button onclick="toggleTheme()"
+        class="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+        <span id="theme-icon">🌙</span><span id="theme-label">다크 모드</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 입력 폼 -->
+  <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 p-4 mb-4">
+    <div class="flex flex-wrap gap-2">
+      <div class="flex flex-col gap-1 flex-1 min-w-0">
+        <label id="lbl-task" class="text-xs font-medium text-gray-500 dark:text-gray-400">항목</label>
+        <input id="inp-task" type="text" placeholder="액션 아이템 입력"
+          onkeydown="if(event.key==='Enter') addItem()"
+          class="rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm text-gray-800 dark:text-gray-100 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+      </div>
+      <div class="flex flex-col gap-1 w-32 shrink-0">
+        <label id="lbl-owner" class="text-xs font-medium text-gray-500 dark:text-gray-400">담당자</label>
+        <input id="inp-owner" type="text" placeholder="이름"
+          class="rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm text-gray-800 dark:text-gray-100 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+      </div>
+      <div class="flex flex-col gap-1 w-36 shrink-0">
+        <label id="lbl-due" class="text-xs font-medium text-gray-500 dark:text-gray-400">마감일</label>
+        <input id="inp-due" type="date"
+          class="rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm text-gray-800 dark:text-gray-100 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+      </div>
+      <div class="flex flex-col gap-1 shrink-0">
+        <label class="text-xs font-medium text-transparent select-none">.</label>
+        <button id="btn-add" onclick="addItem()"
+          class="bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg px-5 py-2 text-sm transition whitespace-nowrap">추가</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 통계 바 -->
+  <div class="flex gap-4 mb-3 px-1 text-sm">
+    <span id="stat-total" class="text-gray-700 dark:text-gray-300"></span>
+    <span id="stat-done" class="text-green-600 dark:text-green-400 font-semibold"></span>
+    <span id="stat-pending" class="text-orange-500 dark:text-orange-400 font-semibold"></span>
+  </div>
+
+  <!-- 테이블 -->
+  <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
+    <table class="w-full text-sm">
+      <thead>
+        <tr class="bg-gray-100 dark:bg-gray-700 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+          <th id="th-done"  class="w-8  px-3 py-3">완료</th>
+          <th id="th-task"  class="px-3 py-3">항목</th>
+          <th id="th-owner" class="w-32 px-3 py-3">담당자</th>
+          <th id="th-due"   class="w-32 px-3 py-3">마감일</th>
+          <th id="th-del"   class="w-16 px-3 py-3 text-center">삭제</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <p id="empty-msg" class="text-center text-gray-400 dark:text-gray-500 py-10 hidden">항목이 없습니다. 위에서 추가해보세요!</p>
+  </div>
+
+</div>
+
+<script>
+// ─── 데이터 ───────────────────────────────────────────────────────────────────
+const STORAGE_KEY = "action-items-v1";
+
+const SEED = [
+  { id: 1, task: "벤치마크 표 업데이트",            owner: "김민준", due: "2026-01-20", done: false },
+  { id: 2, task: "고객 미팅 결과 정리 및 공유",      owner: "이서연", due: "2026-01-17", done: true  },
+  { id: 3, task: "VARCO Voice 데모 시나리오 작성",  owner: "박지호", due: "2026-01-24", done: false },
+  { id: 4, task: "평가 데이터셋 라이선스 검토",      owner: "최유진", due: "2026-01-22", done: false },
+  { id: 5, task: "Q1 로드맵 슬라이드 최종 확인",    owner: "정하윤", due: "2026-01-31", done: true  },
+];
+
+let items  = [];
+let nextId = 1;
+let lang   = "ko";
+let dark   = false;
+
+// ─── i18n ─────────────────────────────────────────────────────────────────────
+const i18n = {
+  ko: {
+    title:        "회의 액션 아이템 트래커",
+    subtitle:     "VARCO Voice Q1 미팅",
+    darkMode:     "다크 모드",
+    lightMode:    "라이트 모드",
+    langSwitch:   "English",
+    lblTask:      "항목",
+    lblOwner:     "담당자",
+    lblDue:       "마감일",
+    phTask:       "액션 아이템 입력",
+    phOwner:      "이름",
+    btnAdd:       "추가",
+    btnImport:    "📥 가져오기",
+    btnExport:    "📤 내보내기",
+    thDone:       "완료",
+    thTask:       "항목",
+    thOwner:      "담당자",
+    thDue:        "마감일",
+    thDel:        "삭제",
+    empty:        "항목이 없습니다. 위에서 추가해보세요!",
+    unassigned:   "미지정",
+    statTotal:    n => `전체 <strong>${n}</strong>개`,
+    statDone:     n => `완료 <strong>${n}</strong>개`,
+    statPending:  n => `미완료 <strong>${n}</strong>개`,
+    modalTitle:   "데이터 가져오기",
+    modalHint:    "JSON 배열 또는 CSV 형식으로 붙여넣기",
+    btnDoImport:  "가져오기",
+    btnCancel:    "취소",
+    importSuccess: n => `<strong>${n}</strong>개 항목을 추가했습니다`,
+    importError:  "형식 오류: JSON 배열 또는 올바른 CSV를 입력하세요",
+  },
+  en: {
+    title:        "Meeting Action Item Tracker",
+    subtitle:     "VARCO Voice Q1 Meeting",
+    darkMode:     "Dark Mode",
+    lightMode:    "Light Mode",
+    langSwitch:   "한국어",
+    lblTask:      "Task",
+    lblOwner:     "Assignee",
+    lblDue:       "Due Date",
+    phTask:       "Enter action item",
+    phOwner:      "Name",
+    btnAdd:       "Add",
+    btnImport:    "📥 Import",
+    btnExport:    "📤 Export",
+    thDone:       "Done",
+    thTask:       "Task",
+    thOwner:      "Assignee",
+    thDue:        "Due Date",
+    thDel:        "Delete",
+    empty:        "No items yet. Add one above!",
+    unassigned:   "Unassigned",
+    statTotal:    n => `Total <strong>${n}</strong>`,
+    statDone:     n => `Done <strong>${n}</strong>`,
+    statPending:  n => `Pending <strong>${n}</strong>`,
+    modalTitle:   "Import Data",
+    modalHint:    "Paste as JSON array or CSV",
+    btnDoImport:  "Import",
+    btnCancel:    "Cancel",
+    importSuccess: n => `Added <strong>${n}</strong> items`,
+    importError:  "Format error: enter a JSON array or valid CSV",
+  }
+};
+
+// ─── localStorage ─────────────────────────────────────────────────────────────
+function saveToStorage() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ items, nextId }));
+  } catch (_) {}
+}
+
+function loadFromStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data.items) && typeof data.nextId === "number") {
+        items  = data.items;
+        nextId = data.nextId;
+        return;
+      }
+    }
+  } catch (_) {}
+  items  = SEED.map(i => ({ ...i }));
+  nextId = SEED.length + 1;
+}
+
+// ─── 유틸 ─────────────────────────────────────────────────────────────────────
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function formatDate(str) {
+  if (!str) return "";
+  const [y, m, d] = str.split("-");
+  return lang === "ko" ? `${y}.${m}.${d}` : `${m}/${d}/${y}`;
+}
+
+function isOverdue(due, done) {
+  if (!due || done) return false;
+  return new Date(due) < new Date(new Date().toDateString());
+}
+
+// ─── 렌더링 ───────────────────────────────────────────────────────────────────
+function render() {
+  const t    = i18n[lang];
+  const tbody = document.getElementById("tbody");
+  const done  = items.filter(i => i.done).length;
+
+  document.getElementById("stat-total").innerHTML   = t.statTotal(items.length);
+  document.getElementById("stat-done").innerHTML    = t.statDone(done);
+  document.getElementById("stat-pending").innerHTML = t.statPending(items.length - done);
+  document.getElementById("empty-msg").classList.toggle("hidden", items.length > 0);
+
+  tbody.innerHTML = items.map(item => {
+    const overdue  = isOverdue(item.due, item.done);
+    const doneRow  = item.done ? "bg-gray-50 dark:bg-gray-700/40" : "hover:bg-blue-50/30 dark:hover:bg-blue-900/20";
+    const taskCls  = item.done ? "line-through text-gray-400 dark:text-gray-500" : "text-gray-800 dark:text-gray-100";
+    const dueCls   = overdue   ? "text-red-400 font-medium" : "text-gray-600 dark:text-gray-400";
+    const dueIcon  = overdue   ? "⚠ " : "";
+
+    return `<tr class="${doneRow} border-t border-gray-100 dark:border-gray-700 transition-colors">
+      <td class="w-8 px-3 py-3">
+        <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleDone(${item.id})"
+          class="w-4 h-4 accent-blue-600 cursor-pointer" />
+      </td>
+      <td class="px-3 py-3 ${taskCls}">${escapeHtml(item.task)}</td>
+      <td class="w-32 px-3 py-3 text-gray-600 dark:text-gray-400">${escapeHtml(item.owner)}</td>
+      <td class="w-32 px-3 py-3 ${dueCls}">${dueIcon}${formatDate(item.due)}</td>
+      <td class="w-16 px-3 py-3 text-center">
+        <button onclick="deleteItem(${item.id})"
+          class="text-gray-300 dark:text-gray-600 hover:text-red-400 transition-colors text-base leading-none">&times;</button>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+// ─── 항목 조작 ────────────────────────────────────────────────────────────────
+function addItem() {
+  const task  = document.getElementById("inp-task").value.trim();
+  const owner = document.getElementById("inp-owner").value.trim();
+  const due   = document.getElementById("inp-due").value;
+  if (!task) { document.getElementById("inp-task").focus(); return; }
+  items.push({ id: nextId++, task, owner: owner || i18n[lang].unassigned, due, done: false });
+  document.getElementById("inp-task").value  = "";
+  document.getElementById("inp-owner").value = "";
+  document.getElementById("inp-due").value   = "";
+  saveToStorage();
+  render();
+}
+
+function toggleDone(id) {
+  const item = items.find(i => i.id === id);
+  if (item) item.done = !item.done;
+  saveToStorage();
+  render();
+}
+
+function deleteItem(id) {
+  items = items.filter(i => i.id !== id);
+  saveToStorage();
+  render();
+}
+
+// ─── 테마 / 언어 ──────────────────────────────────────────────────────────────
+function toggleTheme() {
+  dark = !dark;
+  document.documentElement.classList.toggle("dark", dark);
+  document.documentElement.style.setProperty("--cal-filter", dark ? "invert(1)" : "none");
+  document.getElementById("theme-icon").textContent  = dark ? "☀️" : "🌙";
+  document.getElementById("theme-label").textContent = dark ? i18n[lang].lightMode : i18n[lang].darkMode;
+}
+
+function toggleLang() {
+  lang = lang === "ko" ? "en" : "ko";
+  applyLang();
+  render();
+}
+
+function applyLang() {
+  const t = i18n[lang];
+  document.getElementById("ui-title").textContent      = t.title;
+  document.getElementById("ui-subtitle").textContent   = t.subtitle;
+  document.getElementById("lang-label").textContent    = t.langSwitch;
+  document.getElementById("theme-label").textContent   = dark ? t.lightMode : t.darkMode;
+  document.getElementById("lbl-task").textContent      = t.lblTask;
+  document.getElementById("lbl-owner").textContent     = t.lblOwner;
+  document.getElementById("lbl-due").textContent       = t.lblDue;
+  document.getElementById("inp-task").placeholder      = t.phTask;
+  document.getElementById("inp-owner").placeholder     = t.phOwner;
+  document.getElementById("btn-add").textContent       = t.btnAdd;
+  document.getElementById("btn-import-label").textContent = t.btnImport;
+  document.getElementById("btn-export-label").textContent = t.btnExport;
+  document.getElementById("th-done").textContent       = t.thDone;
+  document.getElementById("th-task").textContent       = t.thTask;
+  document.getElementById("th-owner").textContent      = t.thOwner;
+  document.getElementById("th-due").textContent        = t.thDue;
+  document.getElementById("th-del").textContent        = t.thDel;
+  document.getElementById("empty-msg").textContent     = t.empty;
+  document.getElementById("modal-title").textContent   = t.modalTitle;
+  document.getElementById("modal-hint").textContent    = t.modalHint;
+  document.getElementById("btn-do-import").textContent = t.btnDoImport;
+  document.getElementById("btn-cancel").textContent    = t.btnCancel;
+}
+
+// ─── JSON/CSV 가져오기 ─────────────────────────────────────────────────────────
+let activeTab = "json";
+
+function openImportModal() {
+  document.getElementById("import-modal").classList.remove("hidden");
+  document.getElementById("import-textarea").value = "";
+  document.getElementById("import-error").classList.add("hidden");
+  document.getElementById("import-success").classList.add("hidden");
+  switchTab("json");
+  document.getElementById("import-textarea").focus();
+}
+
+function closeImportModal() {
+  document.getElementById("import-modal").classList.add("hidden");
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  const jsonBtn  = document.getElementById("tab-json");
+  const csvBtn   = document.getElementById("tab-csv");
+  const hintJson = document.getElementById("hint-json");
+  const hintCsv  = document.getElementById("hint-csv");
+  const active   = "px-3 py-1 rounded-full border border-blue-500 bg-blue-500 text-white font-medium transition-colors";
+  const inactive = "px-3 py-1 rounded-full border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 transition-colors";
+  jsonBtn.className  = tab === "json" ? active : inactive;
+  csvBtn.className   = tab === "csv"  ? active : inactive;
+  hintJson.classList.toggle("hidden", tab !== "json");
+  hintCsv.classList.toggle("hidden",  tab !== "csv");
+}
+
+function parseImportData(text) {
+  const trimmed = text.trim();
+  if (!trimmed) return { error: true };
+
+  // JSON 감지
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (!Array.isArray(parsed)) return { error: true };
+      return { rows: parsed };
+    } catch (_) {
+      return { error: true };
+    }
+  }
+
+  // CSV 감지 (첫 행 = 헤더)
+  const lines = trimmed.split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) return { error: true };
+
+  const headers = lines[0].split(",").map(h => h.trim().toLowerCase());
+  if (!headers.includes("task")) return { error: true };
+
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(",");
+    const row  = {};
+    headers.forEach((h, idx) => { row[h] = (cols[idx] || "").trim(); });
+    if (row.task) rows.push(row);
+  }
+  return { rows };
+}
+
+function importItems(rows) {
+  const t     = i18n[lang];
+  const duePat = /^\d{4}-\d{2}-\d{2}$/;
+  let count   = 0;
+
+  rows.forEach(row => {
+    const task = (row.task || "").trim();
+    if (!task) return;
+    const owner = (row.owner || "").trim() || t.unassigned;
+    const rawDue = (row.due  || "").trim();
+    const due    = duePat.test(rawDue) ? rawDue : "";
+    const done   = String(row.done).toLowerCase() === "true";
+    items.push({ id: nextId++, task, owner, due, done });
+    count++;
+  });
+
+  if (count > 0) {
+    saveToStorage();
+    render();
+  }
+  return count;
+}
+
+function doImport() {
+  const text    = document.getElementById("import-textarea").value;
+  const errEl   = document.getElementById("import-error");
+  const succEl  = document.getElementById("import-success");
+  const t       = i18n[lang];
+
+  errEl.classList.add("hidden");
+  succEl.classList.add("hidden");
+
+  const { rows, error } = parseImportData(text);
+  if (error || !rows) {
+    errEl.textContent = t.importError;
+    errEl.classList.remove("hidden");
+    return;
+  }
+
+  const count = importItems(rows);
+  if (count === 0) {
+    errEl.textContent = t.importError;
+    errEl.classList.remove("hidden");
+    return;
+  }
+
+  succEl.innerHTML = t.importSuccess(count);
+  succEl.classList.remove("hidden");
+  document.getElementById("import-textarea").value = "";
+  setTimeout(closeImportModal, 1200);
+}
+
+// 모달 배경 클릭으로 닫기
+document.getElementById("import-modal").addEventListener("click", function(e) {
+  if (e.target === this) closeImportModal();
+});
+
+// ─── CSV 내보내기 ──────────────────────────────────────────────────────────────
+function exportCSV() {
+  if (items.length === 0) return;
+  const header = "task,owner,due,done";
+  const rows   = items.map(i =>
+    [i.task.replace(/,/g, "，"), i.owner.replace(/,/g, "，"), i.due, i.done].join(",")
+  );
+  const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8;" });
+  const a    = document.createElement("a");
+  a.href     = URL.createObjectURL(blob);
+  a.download = "action-items.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ─── 초기화 ───────────────────────────────────────────────────────────────────
+loadFromStorage();
+applyLang();
+render();
+</script>
+</body>
+</html>
